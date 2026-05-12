@@ -38,11 +38,33 @@ async function connectToWhatsApp() {
 
   // Phone-number pairing (Termux friendly — no QR needed)
   if (!sock.authState.creds.registered) {
-    const phoneNumber = await askQuestion('📱 Ingresa tu número con código de país (ej: 573001234567): ');
-    const sanitized = phoneNumber.replace(/[^0-9]/g, '');
+    console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('📱 VINCULACIÓN POR NÚMERO DE TELÉFONO');
+    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('Formato: código de país + número SIN ceros al inicio');
+    console.log('  Perú:      51987654321  (código 51 + 9 dígitos)');
+    console.log('  Colombia:  573001234567 (código 57 + 10 dígitos)');
+    console.log('  México:    521234567890 (código 52 + 10 dígitos)');
+    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
+
+    let sanitized = '';
+    while (true) {
+      const phoneNumber = await askQuestion('Número (solo dígitos, ej Perú: 51987654321): ');
+      sanitized = phoneNumber.replace(/[^0-9]/g, '');
+      if (sanitized.length >= 10 && sanitized.length <= 15) break;
+      console.log(`❌ Número inválido (${sanitized.length} dígitos). Inténtalo de nuevo.\n`);
+    }
+
+    console.log(`\n✅ Solicitando código para: +${sanitized}`);
     const code = await sock.requestPairingCode(sanitized);
-    console.log(`\n🔑 Tu código de emparejamiento: ${code}\n`);
-    console.log('Ingresa este código en WhatsApp → Dispositivos vinculados → Vincular con número de teléfono\n');
+    console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log(`🔑 TU CÓDIGO: ${code}`);
+    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('Pasos en WhatsApp:');
+    console.log('  1. Abre WhatsApp en tu celular');
+    console.log('  2. Menú (⋮) → Dispositivos vinculados');
+    console.log('  3. Vincular con número de teléfono');
+    console.log('  4. Ingresa el código de arriba\n');
   }
 
   sock.ev.on('creds.update', saveCreds);
