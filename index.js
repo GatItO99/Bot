@@ -41,59 +41,62 @@ async function connectToWhatsApp() {
   const { state, saveCreds } = await useMultiFileAuthState('./auth_info');
   const { version } = await fetchLatestBaileysVersion();
 
-  // Ask for number BEFORE creating the socket so it's ready when needed
+  // Ask number BEFORE creating socket
   let pendingPhone = null;
   if (!state.creds.registered) {
     pendingPhone = await askPhoneNumber();
+    console.log(`\n✅ Número registrado: +${pendingPhone}`);
+    console.log('⏳ Conectando con WhatsApp, espera el código...\n');
   }
 
   const sock = makeWASocket({
     version,
     logger,
     printQRInTerminal: false,
+    browser: ['Chrome (Linux)', '', ''], // required for pairing code to work
     auth: {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore(state.keys, logger)
     },
-    browser: ['Bot Batalla Naval', 'Chrome', '120.0.0'],
     syncFullHistory: false,
     markOnlineOnConnect: false
   });
 
-  sock.ev.on('creds.update', saveCreds);
-
-  // Request pairing code when the socket signals it's ready (qr event)
-  // This is the correct timing — before 'qr' fires the socket isn't ready
-  sock.ev.on('connection.update', async (update) => {
-    const { connection, lastDisconnect, qr } = update;
-
-    // qr event fires when WhatsApp is ready to authenticate — use pairing code instead
-    if (qr && pendingPhone) {
+  // Request pairing code 3 seconds after socket creation (proven timing from ZyyPairing)
+  if (pendingPhone) {
+    setTimeout(async () => {
       try {
-        console.log(`\n⏳ Solicitando código para: +${pendingPhone} ...`);
-        const code = await sock.requestPairingCode(pendingPhone);
-        pendingPhone = null; // Prevent duplicate requests on reconnect
-        console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-        console.log(`🔑 TU CÓDIGO: ${code}`);
-        console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-        console.log('Pasos en WhatsApp:');
-        console.log('  1. Abre WhatsApp en tu celular');
-        console.log('  2. Menú (⋮) → Dispositivos vinculados');
-        console.log('  3. Vincular con número de teléfono');
-        console.log('  4. Ingresa el código de arriba\n');
+        if (!sock.authState.creds.registered) {
+          let code = await sock.requestPairingCode(pendingPhone);
+          // Format as XXXX-XXXX for easier reading
+          code = code?.match(/.{1,4}/g)?.join('-') || code;
+          console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+          console.log(`🔑 TU CÓDIGO: ${code}`);
+          console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+          console.log('Pasos en WhatsApp:');
+          console.log('  1. Abre WhatsApp en tu celular');
+          console.log('  2. Menú (⋮) → Dispositivos vinculados');
+          console.log('  3. Vincular con número de teléfono');
+          console.log('  4. Ingresa el código  ↑ (sin guiones)\n');
+        }
       } catch (err) {
-        console.error('❌ Error al solicitar código:', err.message);
-        console.log('Asegúrate de que el número sea correcto y vuelve a intentarlo.');
+        console.error('\n❌ Error al obtener código:', err.message);
+        console.log('→ Borra la carpeta auth_info/ y ejecuta de nuevo: node index.js\n');
         process.exit(1);
       }
-    }
+    }, 3000);
+  }
 
+  sock.ev.on('creds.update', saveCreds);
+
+  sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
     if (connection === 'close') {
-      const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
-      console.log('Conexión cerrada. Reconectando:', shouldReconnect);
+      const code = lastDisconnect?.error?.output?.statusCode;
+      const shouldReconnect = code !== DisconnectReason.loggedOut;
+      console.log(`Conexión cerrada (código ${code}). Reconectando: ${shouldReconnect}`);
       if (shouldReconnect) connectToWhatsApp();
     } else if (connection === 'open') {
-      console.log('✅ Bot conectado exitosamente');
+      console.log('✅ Bot conectado exitosamente a WhatsApp');
     }
   });
 
